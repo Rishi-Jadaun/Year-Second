@@ -1,0 +1,231 @@
+#include <Servo.h>
+#include <NewPing.h>
+
+// -------- IR Sensors --------
+#define RIGHT A0
+#define LEFT  A3
+
+// -------- Ultrasonic --------
+#define TRIGGER_PIN A2
+#define ECHO_PIN    A1
+#define MAX_DISTANCE 200
+
+// -------- L298N Motor Pins --------
+#define ENA 5
+#define IN1 9
+#define IN2 8
+#define IN3 7
+#define IN4 6
+#define ENB 11
+
+// -------- Servo --------
+#define SERVO_PIN 3
+
+Servo myservo;
+NewPing sonar(TRIGGER_PIN, ECHO_PIN, MAX_DISTANCE);
+
+int distance;
+int leftDistance;
+int rightDistance;
+
+// ---------------- SETUP ----------------
+void setup() {
+
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(IN3, OUTPUT);
+  pinMode(IN4, OUTPUT);
+  pinMode(ENA, OUTPUT);
+  pinMode(ENB, OUTPUT);
+
+  pinMode(LEFT, INPUT);
+  pinMode(RIGHT, INPUT);
+
+  myservo.attach(SERVO_PIN);
+  myservo.write(90);
+
+  Serial.begin(9600);
+}
+
+// ---------------- SMOOTH SERVO FUNCTION ----------------
+void moveServoSmooth(int target) {
+
+  int current = myservo.read();
+
+  if (current < target) {
+    for (int pos = current; pos <= target; pos++) {
+      myservo.write(pos);
+      delay(8);
+    }
+  } 
+  else {
+    for (int pos = current; pos >= target; pos--) {
+      myservo.write(pos);
+      delay(8);
+    }
+  }
+}
+
+// ---------------- SCAN FUNCTION ----------------
+int scanDistance(int angle) {
+
+  moveServoSmooth(angle);
+  delay(150);
+
+  int sum = 0;
+  int count = 0;
+
+  for (int i = 0; i < 3; i++) {
+
+    int d = sonar.ping_cm();
+
+    if (d == 0) d = 200;   // ⭐ Fix ultrasonic 0 reading
+
+    sum += d;
+    count++;
+
+    delay(50);
+  }
+
+  return sum / count;
+}
+
+// ---------------- LOOP ----------------
+void loop() {
+
+  delay(50);
+
+  distance = sonar.ping_cm();
+
+  if (distance == 0) distance = 200;   // ⭐ Fix ultrasonic 0 problem
+
+  int irLeft = digitalRead(LEFT);
+  int irRight = digitalRead(RIGHT);
+
+  Serial.print("Front Distance: ");
+  Serial.println(distance);
+
+  // IR sensors take priority
+  if (irLeft == LOW) {
+
+    Serial.println("Human detected LEFT (IR)");
+    turnLeft();
+    delay(500);
+  }
+
+  else if (irRight == LOW) {
+
+    Serial.println("Human detected RIGHT (IR)");
+    turnRight();
+    delay(500);
+  }
+
+  // ⭐ Follow human in front
+  else if (distance > 10 && distance <= 80) {
+
+    moveServoSmooth(90);
+    forward();
+  }
+
+  // Too close
+  else if (distance > 0 && distance < 10) {
+
+    moveServoSmooth(90);
+    reverse();
+  }
+
+  else {
+
+    stopMotors();
+
+    // Scan Left
+    leftDistance = scanDistance(150);
+
+    moveServoSmooth(90);
+
+    // Scan Right
+    rightDistance = scanDistance(30);
+
+    moveServoSmooth(90);
+
+    Serial.print("Left: ");
+    Serial.print(leftDistance);
+    Serial.print("  Right: ");
+    Serial.println(rightDistance);
+
+    // ⭐ Move toward closest object
+    if (leftDistance > 0 && leftDistance < rightDistance) {
+
+      turnLeft();
+      delay(500);
+    }
+
+    else if (rightDistance > 0 && rightDistance < leftDistance) {
+
+      turnRight();
+      delay(500);
+    }
+
+    else {
+
+      turnLeft();
+      delay(400);
+    }
+  }
+}
+
+// ---------------- MOTOR FUNCTIONS ----------------
+
+void forward() {
+
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+
+  analogWrite(ENA, 160);
+  analogWrite(ENB, 160);
+}
+
+void reverse() {
+
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, HIGH);
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, HIGH);
+
+  analogWrite(ENA, 130);
+  analogWrite(ENB, 130);
+}
+
+void turnLeft() {
+
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, HIGH);
+
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+
+  analogWrite(ENA, 160);
+  analogWrite(ENB, 160);
+}
+
+void turnRight() {
+
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, HIGH);
+
+  analogWrite(ENA, 160);
+  analogWrite(ENB, 160);
+}
+
+void stopMotors() {
+
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, LOW);
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, LOW);
+}
